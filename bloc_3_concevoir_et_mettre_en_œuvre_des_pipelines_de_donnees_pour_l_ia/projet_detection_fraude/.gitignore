@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.env
+.env.*
+!.env.example
+data/
+outputs/
+notebooks/
+logs/
+*.csv
+*.xlsx
+w_old/

@@ -1,0 +1,7 @@
+catboost==1.2.10
+scikit-learn==1.8.0
+pandas==2.2.3
+joblib==1.5.3
+requests==2.32.3
+psycopg2-binary==2.9.10
+pytest==8.3.4

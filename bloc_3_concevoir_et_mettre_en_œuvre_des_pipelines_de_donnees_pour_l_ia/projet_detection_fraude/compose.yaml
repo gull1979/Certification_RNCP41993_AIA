@@ -1,0 +1,87 @@
+services:
+  # Base PostgreSQL unique hebergeant deux bases isolees (airflow et fraud_db)
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      # Volume nomme Docker (stocke dans WSL2) : evite les erreurs de verrous
+      # et de droits NTFS sur le lecteur Windows G:\
+      - postgres_data:/var/lib/postgresql/data
+      # Execute une seule fois au 1er demarrage pour creer fraud_db et les tables
+      - ./sql/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # Conteneur ephemere d'initialisation (schema Airflow + compte admin)
+  airflow-init:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment: &airflow-env
+      # LocalExecutor : execute les taches en parallele sans Redis ni Celery.
+      # Reduit l'empreinte memoire et le cout d'hebergement sur hote unique.
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW__CORE__FERNET_KEY}
+      # Cle partagee entre webserver et scheduler pour autoriser la lecture des logs
+      AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW__WEBSERVER__SECRET_KEY}
+      # Desactive les DAGs d'exemple pour garder une interface claire
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+      # Permet aux DAGs d'importer directement les modules de src/
+      PYTHONPATH: /opt/airflow
+      # Injection des parametres via variables d'environnement (lus en memoire,
+      # jamais ecrits en clair dans le code des DAGs)
+      AIRFLOW_CONN_FRAUD_POSTGRES: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/fraud_db
+      AIRFLOW_VAR_HASH_SALT_SECRET: ${HASH_SALT_SECRET}
+      AIRFLOW_VAR_FRAUD_API_URL: ${FRAUD_API_URL}
+      AIRFLOW_VAR_MODEL_VERSION: ${MODEL_VERSION}
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        airflow db migrate
+        airflow users create --username ${AIRFLOW_ADMIN_USER} --firstname Admin --lastname User --role Admin --email admin@local.dev --password ${AIRFLOW_ADMIN_PASSWORD} || true
+
+  # Interface Web Airflow (suivi des DAGs, logs et declenchements)
+  airflow-webserver:
+    build: .
+    restart: always
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+    environment: *airflow-env
+    ports:
+      - "${AIRFLOW_PORT}:8080"
+    volumes:
+      - ./dags:/opt/airflow/dags
+      - ./src:/opt/airflow/src
+      # Montage en lecture seule (:ro) pour proteger le modele de production
+      - ./models:/opt/airflow/models:ro
+      # Zone Medaillon (bronze, silver, gold, rejected) isolee par environnement
+      - ./${DATA_DIR}:/opt/airflow/data
+    command: webserver
+
+  # Ordonnanceur Airflow (declenche les DAGs automatiquement selon le planning)
+  airflow-scheduler:
+    build: .
+    restart: always
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+    environment: *airflow-env
+    volumes:
+      - ./dags:/opt/airflow/dags
+      - ./src:/opt/airflow/src
+      - ./models:/opt/airflow/models:ro
+      - ./${DATA_DIR}:/opt/airflow/data
+    command: scheduler
+
+volumes:
+  postgres_data:
