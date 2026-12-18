@@ -113,7 +113,7 @@ broker Redis et de workers Celery dédiés.
 | **Base PostgreSQL** | Inclus (conteneur local) | ~15 € / mois | Instance managée légère type `db.t4g.micro` |
 | **Stockage (Bronze/Gold)** | Négligeable (< 50 Mo/an) | < 1 € / mois | S3 Standard (~500 octets/lot × 24 × 365) |
 | **Transfert réseau** | Inclus (box locale) | < 1 € / mois | Flux JSON léger (< 100 Mo / mois) |
-| **Total estimé** | **~3 € / mois** | **~47 € / mois** | Contre > 150 €/mois avec Celery + Redis + Kafka |
+| **Total estimé** | **~3 € / mois** | **~47 € / mois** | Contre > 150 €/mois avec Celery + Redis |
 
 ## Pilotage du projet (Backlog en sprints)
 
